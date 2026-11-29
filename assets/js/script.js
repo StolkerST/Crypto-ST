@@ -40,6 +40,7 @@ $(document).ready(function () {
     menuIcon.classList.add("ri-menu-line");
     menuIcon.classList.remove("ri-close-line");
     menuIcon.classList.remove("rotate-180");
+    menuBtn.setAttribute("aria-expanded", "false");
   }
 
   menuBtn.addEventListener("click", () => {
@@ -49,6 +50,9 @@ $(document).ready(function () {
     menuIcon.classList.toggle("ri-menu-line");
     menuIcon.classList.toggle("ri-close-line");
     menuIcon.classList.toggle("rotate-180");
+
+    const isOpen = !mobileMenu.classList.contains("is-closed");
+    menuBtn.setAttribute("aria-expanded", String(isOpen));
   });
   mobileMenu.querySelectorAll("a").forEach((link) => {
     link.addEventListener("click", () => {
