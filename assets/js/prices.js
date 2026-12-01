@@ -24,6 +24,23 @@
   var CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24h
   var REFRESH_MS = 60 * 1000; // 60s — well inside CoinGecko's free limit
 
+  var rates = {
+    USD: 1,
+    BTC: 64000,
+    ETH: 1924,
+    BNB: 594,
+  };
+  var rateSourceLabel = "Placeholder rate";
+  var lastEditedSide = "from";
+
+  var swapFromAmount = el("swap-from-amount");
+  var swapToAmount = el("swap-to-amount");
+  var swapFromCurrency = el("swap-from-currency");
+  var swapToCurrency = el("swap-to-currency");
+  var swapReverseBtn = el("swap-reverse-btn");
+  var prevFromCurrency = swapFromCurrency ? swapFromCurrency.value : "BTC";
+  var prevToCurrency = swapToCurrency ? swapToCurrency.value : "USD";
+
   function el(id) {
     return document.getElementById(id);
   }
@@ -62,6 +79,81 @@
     return (v / 1e6).toFixed(1) + "M " + symbol;
   }
 
+  function convertAmount(amount, fromCode, toCode) {
+    var fromRate = rates[fromCode];
+    var toRate = rates[toCode];
+    if (typeof amount !== "number" || !isFinite(amount) || amount < 0) return null;
+    if (!fromRate || !toRate) return null;
+    return (amount * fromRate) / toRate;
+  }
+
+  function fmtSwapInput(val, code) {
+    if (val === 0) return "0";
+    if (code === "USD") {
+      return val >= 0.01 ? val.toFixed(2) : Number(val.toPrecision(4)).toString();
+    }
+    return val >= 0.000001
+      ? Number(val.toFixed(6)).toString()
+      : Number(val.toPrecision(4)).toString();
+  }
+
+  function fmtSwapDisplay(val, code) {
+    if (code === "USD") {
+      return (
+        "$" +
+        val.toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: val >= 0.01 ? 2 : 6,
+        }) +
+        " USD"
+      );
+    }
+    var numStr =
+      val >= 0.0001
+        ? val.toLocaleString("en-US", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 6,
+          })
+        : Number(val.toPrecision(4)).toString();
+    return numStr + " " + code;
+  }
+
+  function updateSwap(direction) {
+    if (!swapFromAmount || !swapToAmount || !swapFromCurrency || !swapToCurrency) {
+      return;
+    }
+    var fromCode = swapFromCurrency.value;
+    var toCode = swapToCurrency.value;
+    var unitRate = convertAmount(1, fromCode, toCode);
+    if (unitRate !== null) {
+      setText(
+        "swap-rate-text",
+        "1 " + fromCode + " = " + fmtSwapDisplay(unitRate, toCode)
+      );
+    }
+    setText("swap-source-text", rateSourceLabel);
+
+    if (direction === "to") {
+      var rawTo = swapToAmount.value.trim();
+      if (rawTo === "") {
+        swapFromAmount.value = "";
+        return;
+      }
+      var convertedFrom = convertAmount(parseFloat(rawTo), toCode, fromCode);
+      swapFromAmount.value =
+        convertedFrom !== null ? fmtSwapInput(convertedFrom, fromCode) : "";
+    } else {
+      var rawFrom = swapFromAmount.value.trim();
+      if (rawFrom === "") {
+        swapToAmount.value = "";
+        return;
+      }
+      var convertedTo = convertAmount(parseFloat(rawFrom), fromCode, toCode);
+      swapToAmount.value =
+        convertedTo !== null ? fmtSwapInput(convertedTo, toCode) : "";
+    }
+  }
+
   function render(coins, updatedAt, note) {
     var byId = {};
     coins.forEach(function (c) {
@@ -70,6 +162,9 @@
     COINS.forEach(function (coin) {
       var c = byId[coin.id];
       if (!c) return;
+      if (typeof c.current_price === "number" && isFinite(c.current_price) && c.current_price > 0) {
+        rates[coin.symbol] = c.current_price;
+      }
       var price = fmtPrice(c.current_price);
       if (price) setText("price-" + coin.prefix, price);
       var cap = fmtCompact(c.market_cap);
@@ -86,6 +181,8 @@
         node.style.color = change >= 0 ? "#15803d" : "#dc2626";
       }
     });
+    rateSourceLabel = note ? note : "Live CoinGecko rate";
+    updateSwap(lastEditedSide);
     var status = el("prices-updated");
     if (status && updatedAt) {
       var time = new Date(updatedAt).toLocaleTimeString([], {
@@ -166,7 +263,53 @@
       });
   }
 
+  if (swapFromAmount) {
+    swapFromAmount.addEventListener("input", function () {
+      lastEditedSide = "from";
+      updateSwap("from");
+    });
+  }
+  if (swapToAmount) {
+    swapToAmount.addEventListener("input", function () {
+      lastEditedSide = "to";
+      updateSwap("to");
+    });
+  }
+  if (swapFromCurrency) {
+    swapFromCurrency.addEventListener("change", function () {
+      if (swapToCurrency && swapFromCurrency.value === swapToCurrency.value) {
+        swapToCurrency.value = prevFromCurrency;
+      }
+      prevFromCurrency = swapFromCurrency.value;
+      if (swapToCurrency) prevToCurrency = swapToCurrency.value;
+      updateSwap(lastEditedSide);
+    });
+  }
+  if (swapToCurrency) {
+    swapToCurrency.addEventListener("change", function () {
+      if (swapFromCurrency && swapToCurrency.value === swapFromCurrency.value) {
+        swapFromCurrency.value = prevToCurrency;
+      }
+      prevToCurrency = swapToCurrency.value;
+      if (swapFromCurrency) prevFromCurrency = swapFromCurrency.value;
+      updateSwap(lastEditedSide);
+    });
+  }
+  if (swapReverseBtn) {
+    swapReverseBtn.addEventListener("click", function () {
+      if (!swapFromCurrency || !swapToCurrency) return;
+      var temp = swapFromCurrency.value;
+      swapFromCurrency.value = swapToCurrency.value;
+      swapToCurrency.value = temp;
+      prevFromCurrency = swapFromCurrency.value;
+      prevToCurrency = swapToCurrency.value;
+      lastEditedSide = "from";
+      updateSwap("from");
+    });
+  }
+
   // Show cached prices instantly if we have them, then refresh live.
+  updateSwap("from");
   var cached = loadCache();
   if (cached) render(cached.data, cached.ts, "Saved prices");
   fetchPrices();
